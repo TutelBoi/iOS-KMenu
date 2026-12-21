@@ -1259,7 +1259,7 @@ static BOOL gFpsOn = NO, gHudList = YES;
     header.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
     [header addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(panPanel:)]];
     [header addSubview:label(@"Tutel's iOS Menu", CGRectMake(16, 8, pw - 70, 24), 18, UIFontWeightBold, UIColor.whiteColor)];
-    [header addSubview:label(@"by Frezon", CGRectMake(16, 32, pw - 70, 16), 12, UIFontWeightMedium, UC(0x7FD6C2, 1))];
+    [header addSubview:label(@"by Tutel", CGRectMake(16, 32, pw - 70, 16), 12, UIFontWeightMedium, UC(0x7FD6C2, 1))];
     UIButton *x = [UIButton buttonWithType:UIButtonTypeCustom];
     x.frame = CGRectMake(pw - 46, 12, 32, 32);
     x.backgroundColor = UC(0x2A2A35, 1);
