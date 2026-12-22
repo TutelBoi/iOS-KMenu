@@ -224,6 +224,68 @@ static BOOL gFpsOn = NO, gHudList = YES;
 - (void)touchesCancelled:(NSSet<UITouch *> *)t withEvent:(UIEvent *)e { [self reset]; }
 @end
 
+// ---- Scrolling credits in the menu header ----
+static __weak CALayer *gMarqLayer;
+static CGFloat gMarqUnit = 0;
+
+static void marqueeStart(void) {
+    CALayer *l = gMarqLayer;
+    if (!l || gMarqUnit <= 0) return;
+    [l removeAnimationForKey:@"marq"];
+    CABasicAnimation *a = [CABasicAnimation animationWithKeyPath:@"transform.translation.x"];
+    a.fromValue = @0;
+    a.toValue = @(-gMarqUnit);
+    a.duration = gMarqUnit / 38.0;                      // 38 points per second
+    a.repeatCount = HUGE_VALF;
+    a.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
+    a.removedOnCompletion = NO;
+    [l addAnimation:a forKey:@"marq"];
+}
+
+static UIView *marqueeView(CGRect f) {
+    NSString *credits = @"Tutel - First iOS no coin, Creator Of Menu"
+        @"        \u2022        Zelda - Revived iOS TAS and bundles"
+        @"        \u2022        Mystic - Moral Support"
+        @"        \u2022        Adrlon - Pretty Cool Guy"
+        @"        \u2022        Erlik - Inspired Me To Create iOS Mods"
+        @"        \u2022        ";
+    UIFont *font = [UIFont systemFontOfSize:11 weight:UIFontWeightMedium];
+    CGFloat uw = ceil([credits sizeWithAttributes:@{ NSFontAttributeName: font }].width);
+    int copies = (int)ceil(f.size.width / uw) + 1;
+    if (copies < 2) copies = 2;
+
+    UIView *clip = [[UIView alloc] initWithFrame:f];
+    clip.clipsToBounds = YES;
+    clip.userInteractionEnabled = NO;
+    UIView *strip = [[UIView alloc] initWithFrame:CGRectMake(0, 0, uw * copies, f.size.height)];
+    for (int i = 0; i < copies; i++) {
+        UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(uw * i, 0, uw, f.size.height)];
+        l.text = credits;
+        l.font = font;
+        l.textColor = UIColor.whiteColor;
+        l.numberOfLines = 1;
+        l.lineBreakMode = NSLineBreakByClipping;
+        [strip addSubview:l];
+    }
+    [clip addSubview:strip];
+
+    CAGradientLayer *fade = [CAGradientLayer layer];
+    fade.frame = clip.bounds;
+    fade.colors = @[ (id)UIColor.clearColor.CGColor, (id)UIColor.whiteColor.CGColor,
+                     (id)UIColor.whiteColor.CGColor, (id)UIColor.clearColor.CGColor ];
+    fade.locations = @[ @0, @0.06, @0.94, @1 ];
+    fade.startPoint = CGPointMake(0, 0.5);
+    fade.endPoint = CGPointMake(1, 0.5);
+    clip.layer.mask = fade;
+
+    gMarqLayer = strip.layer;
+    gMarqUnit = uw;
+    marqueeStart();
+    [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification
+        object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) { marqueeStart(); }];
+    return clip;
+}
+
 @interface FZTrainingMenu : NSObject <UITextFieldDelegate, UIGestureRecognizerDelegate>
 + (instancetype)shared;
 - (void)install;
@@ -1422,6 +1484,7 @@ static BOOL gFpsOn = NO, gHudList = YES;
     [header addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(panPanel:)]];
     [header addSubview:label(@"Tutel's iOS Menu", CGRectMake(16, 8, pw - 70, 24), 18, UIFontWeightBold, UIColor.whiteColor)];
     [header addSubview:label(@"by Tutel", CGRectMake(16, 32, pw - 70, 16), 12, UIFontWeightMedium, UC(0x7FD6C2, 1))];
+    [header addSubview:marqueeView(CGRectMake(74, 32, pw - 74 - 56, 16))];
     UIButton *x = [UIButton buttonWithType:UIButtonTypeCustom];
     x.frame = CGRectMake(pw - 46, 12, 32, 32);
     x.backgroundColor = UC(0x2A2A35, 1);
