@@ -30,6 +30,8 @@ static float gRailLaneW = 0;
 static float gRailNudge = 0.04f;      // extra shift to the left, as a fraction of a lane
 static float gRailYaw = 25.f;         // degrees the character faces to the right while on the rail
 static BOOL gRailSnapped = NO;
+static BOOL gRailUseX = NO;          // a custom X position is set
+static float gRailCustomX = 0;
 static float gRailSnapX = 0;
 static BOOL gRailForced[3];           // NOPULL, GOD1, CLIPTRAIN were switched on by rail snap
 static const int kRailFlags[3] = { F_NOPULL, F_GOD1, F_CLIPTRAIN };
@@ -116,6 +118,13 @@ static void railSnap(float manualW, void (^done)(NSString *)) {
     if (!il2cppReady() || !unityInit()) { done(@"Rail snap: game not ready"); return; }
     void *mo = activeMotor();
     if (!mo) { done(@"Rail snap: start a run first"); return; }
+    if (gRailUseX) {
+        NSString *r = teleportTo(0, gRailCustomX, NO);
+        gRailSnapX = gRailCustomX;
+        gRailSnapped = YES;
+        done([@"Rail snap: " stringByAppendingString:r]);
+        return;
+    }
     int dir = gRailRight ? 1 : -1;
     float w = manualW > 0 ? manualW : (gRailLaneW > 0 ? gRailLaneW : railConfigWidth());
     if (w > 0) {
@@ -446,6 +455,9 @@ static BOOL gFpsOn = NO, gHudList = YES;
     gHbTaps = (int)clampf([self ff:@"taps" def:6], 2, 20);
     gRailNudge = clampf([self ff:@"railn" def:4], -50, 50) / 100.f;
     gRailYaw = clampf([self ff:@"railyaw" def:25], -90, 90);
+    NSString *rx = [[self fv:@"railx"] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    gRailUseX = rx.length > 0 && isfinite(rx.floatValue);
+    gRailCustomX = clampf(rx.floatValue, -1000, 1000);
 }
 
 - (void)updateHb {
@@ -719,6 +731,7 @@ static BOOL gFpsOn = NO, gHudList = YES;
     }];
     [self sw:@"Snap to the right rail (default left)" block:^(BOOL on) { gRailRight = on; }];
     [self fld:@"Lane width (0 = auto)" key:@"railw" text:@"0" kb:KBN];
+    [self fld:@"Custom X position (empty = auto)" key:@"railx" text:@"" kb:KBN];
     [self fld:@"Nudge left (% of a lane)" key:@"railn" text:@"4" kb:KBN];
     [self fld:@"Face right (degrees)" key:@"railyaw" text:@"25" kb:KBN];
     [self note:@"Rail snap: off" key:@"rail"];
