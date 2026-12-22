@@ -30,6 +30,10 @@ static float gRailLaneW = 0;
 static float gRailNudge = 0.04f;      // extra shift to the left, as a fraction of a lane
 static float gRailYaw = 25.f;         // degrees the character faces to the right while on the rail
 static BOOL gRailSnapped = NO;
+static BOOL gRailBounceEn = NO, gRailBounceRun = NO;   // menu switch / currently bouncing
+static float gRailPace = 0.17f;                        // seconds per full up-and-down cycle
+static int gBounceStep = 0;
+static CFTimeInterval gBounceNext = 0, gRailLastSnapT = 0;
 static BOOL gRailUseX = NO;          // a custom X position is set
 static float gRailCustomX = 0;
 static float gRailSnapX = 0;
@@ -111,6 +115,29 @@ static void railTick(void) {
     };
     void *a[1] = { q };
     if (!callOK(mSetLocRot, tr, a)) modelFree();
+}
+
+static void railBounceTick(void) {
+    if (!gRailOn || !gRailBounceEn || !gRailBounceRun) return;
+    if (!il2cppReady() || !unityInit()) return;
+    void *mo = cachedMotor();
+    if (!mo) return;
+    CFTimeInterval now = CACurrentMediaTime();
+    if (now < gBounceNext) return;
+    static void *mDive;
+    if (!mDive) mDive = il2cpp_class_get_method_from_name(kMotor, "Dive", 0);
+    float half = gRailPace * 0.5f;
+    gMacFiring = YES;
+    if (gBounceStep == 0) {
+        if (mResetJump) callOK(mResetJump, mo, NULL);
+        callOK(mJump, mo, NULL);        // up
+    } else {
+        if (mDive) callOK(mDive, mo, NULL);   // down
+    }
+    gMacFiring = NO;
+    gBounceStep ^= 1;
+    gBounceNext += half;
+    if (gBounceNext < now - half) gBounceNext = now + half;   // fell behind: do not burst
 }
 
 static void railSnap(float manualW, void (^done)(NSString *)) {
@@ -310,6 +337,7 @@ static UIView *marqueeView(CGRect f) {
     NSArray *_fcBtns;
     UIPanGestureRecognizer *_camPan;
     UILongPressGestureRecognizer *_railGR;
+    UILongPressGestureRecognizer *_railBounceGR;
     BOOL _hudOn;
     CADisplayLink *_link;
     int _tapCount, _fpsFrames, _frame;
@@ -517,6 +545,7 @@ static UIView *marqueeView(CGRect f) {
     gHbTaps = (int)clampf([self ff:@"taps" def:6], 2, 20);
     gRailNudge = clampf([self ff:@"railn" def:4], -50, 50) / 100.f;
     gRailYaw = clampf([self ff:@"railyaw" def:25], -90, 90);
+    gRailPace = clampf([self ff:@"railpace" def:0.17f], 0.05f, 2.f);
     NSString *rx = [[self fv:@"railx"] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     gRailUseX = rx.length > 0 && isfinite(rx.floatValue);
     gRailCustomX = clampf(rx.floatValue, -1000, 1000);
@@ -787,11 +816,20 @@ static UIView *marqueeView(CGRect f) {
             for (int i = 0; i < 3; i++) {
                 if (gRailForced[i]) { fl[kRailFlags[i]] = false; gRailForced[i] = NO; }
             }
+            gRailBounceRun = NO;
             if (gRailSnapped) { gRailSnapped = NO; if (!gSpin) spinRestore(); }
             [self st:@"rail" set:@"Off: 3-finger press does nothing"];
         }
     }];
     [self sw:@"Snap to the right rail (default left)" block:^(BOOL on) { gRailRight = on; }];
+    [self sw:@"Auto up and down (2-finger toggle)" block:^(BOOL on) {
+        gRailBounceEn = on;
+        self->_railBounceGR.enabled = on;
+        if (!on) gRailBounceRun = NO;
+        [self st:@"rail" set:on ? @"Up/down ready: press 2 fingers to start / stop"
+                                : @"Up/down off"];
+    }];
+    [self fld:@"Up/down pace (seconds per cycle)" key:@"railpace" text:@"0.17" kb:KBN];
     [self fld:@"Lane width (0 = auto)" key:@"railw" text:@"0" kb:KBN];
     [self fld:@"Custom X position (empty = auto)" key:@"railx" text:@"" kb:KBN];
     [self fld:@"Nudge left (% of a lane)" key:@"railn" text:@"4" kb:KBN];
@@ -1304,6 +1342,7 @@ static UIView *marqueeView(CGRect f) {
     float dt = (float)(l.targetTimestamp - l.timestamp);
     modelFrame(dt);
     railTick();
+    railBounceTick();
     macroFrame();
     turboFrame(dt);
     if (gAudOn || gAudVolOn) {
@@ -1331,7 +1370,20 @@ static UIView *marqueeView(CGRect f) {
 - (void)railPress:(UILongPressGestureRecognizer *)g {
     if (!gRailOn || g.state != UIGestureRecognizerStateBegan) return;
     [self syncLive];
+    gRailLastSnapT = CACurrentMediaTime();
     railSnap([self ff:@"railw" def:0], ^(NSString *msg) { [self st:@"rail" set:msg]; });
+}
+
+- (void)railBouncePress:(UILongPressGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateBegan) return;
+    if (!gRailOn || !gRailBounceEn) return;
+    if (g.numberOfTouches != 2) return;                           // a 3-finger press is the lock, not this
+    if (CACurrentMediaTime() - gRailLastSnapT < 0.7) return;      // just locked on with 3 fingers
+    [self syncLive];
+    gRailBounceRun = !gRailBounceRun;
+    if (gRailBounceRun) { gBounceNext = CACurrentMediaTime(); gBounceStep = 0; }
+    [self st:@"rail" set:gRailBounceRun ? @"Up/down: running (2 fingers to stop)"
+                                        : @"Up/down: stopped (2 fingers to start)"];
 }
 
 - (void)screenTap:(UITapGestureRecognizer *)g {
@@ -1562,6 +1614,17 @@ static UIView *marqueeView(CGRect f) {
     _railGR.delegate = self;
     _railGR.enabled = NO;
     [w addGestureRecognizer:_railGR];
+
+    _railBounceGR = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(railBouncePress:)];
+    _railBounceGR.numberOfTouchesRequired = 2;
+    _railBounceGR.minimumPressDuration = 0.2;
+    _railBounceGR.allowableMovement = 60;
+    _railBounceGR.cancelsTouchesInView = NO;
+    _railBounceGR.delaysTouchesBegan = NO;
+    _railBounceGR.delaysTouchesEnded = NO;
+    _railBounceGR.delegate = self;
+    _railBounceGR.enabled = NO;
+    [w addGestureRecognizer:_railBounceGR];
 
     _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(frame:)];
     [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
