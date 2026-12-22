@@ -24,6 +24,76 @@ static NSArray<NSString *> *tapActions(void) {
              @"Mystery box", @"Jump", @"Dive / roll", @"Move left", @"Move right"];
 }
 
+// ---- Rail snap: 3-finger press moves the character onto the rail between two lanes ----
+static BOOL gRailOn = NO, gRailRight = NO, gRailPullForced = NO, gRailBusy = NO;
+static float gRailLaneW = 0;
+
+static float railConfigWidth(void) {
+    void *cfg = motorConfig();
+    if (!cfg) return 0;
+    void *k = il2cpp_object_get_class(cfg);
+    static const char *names[] = { "LaneWidth", "LaneDistance", "LaneSize", "LaneSpacing",
+        "DistanceBetweenLanes", "LaneSeparation", NULL };
+    for (int i = 0; names[i]; i++) {
+        void *f = il2cpp_class_get_field_from_name(k, names[i]);
+        if (!f) continue;
+        float v = 0;
+        il2cpp_field_get_value(cfg, f, &v);
+        if (isfinite(v) && v > 0.05f && v < 1000.f) return v;
+    }
+    return 0;
+}
+
+static void railChangeLane(int dir) {
+    void *mo = cachedMotor();
+    if (!mo) return;
+    int v = dir;
+    void *a[1] = { &v };
+    gMacFiring = YES;
+    callOK(il2cpp_class_get_method_from_name(kMotor, "ChangeLane", 1), mo, a);
+    gMacFiring = NO;
+}
+
+// Measures the lane width by changing lane once, then settles on the rail between the two lanes.
+static void railCalibrate(int dir, int attempt, float x0, void (^done)(NSString *)) {
+    railChangeLane(dir);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.55 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        void *mo = activeMotor();
+        float p[3];
+        float d = (mo && motorPos(mo, p)) ? fabsf(p[0] - x0) : 0;
+        if (d > 0.05f) {
+            gRailLaneW = d;
+            // we are one full lane away from where we started; step back half a lane
+            NSString *r = teleportTo(0, -(float)dir * d * 0.5f, YES);
+            gRailBusy = NO;
+            done([@"Rail snap: " stringByAppendingString:r]);
+        } else if (attempt == 0) {
+            railCalibrate(-dir, 1, x0, done);   // edge lane: try the other side
+        } else {
+            gRailBusy = NO;
+            done(@"Rail snap: could not measure lanes, set Lane width");
+        }
+    });
+}
+
+static void railSnap(float manualW, void (^done)(NSString *)) {
+    if (gRailBusy) return;
+    if (!il2cppReady() || !unityInit()) { done(@"Rail snap: game not ready"); return; }
+    void *mo = activeMotor();
+    if (!mo) { done(@"Rail snap: start a run first"); return; }
+    int dir = gRailRight ? 1 : -1;
+    float w = manualW > 0 ? manualW : (gRailLaneW > 0 ? gRailLaneW : railConfigWidth());
+    if (w > 0) {
+        if (manualW <= 0) gRailLaneW = w;
+        done([@"Rail snap: " stringByAppendingString:teleportTo(0, (float)dir * w * 0.5f, YES)]);
+        return;
+    }
+    float p[3];
+    if (!motorPos(mo, p)) { done(@"Rail snap: position unavailable"); return; }
+    gRailBusy = YES;
+    railCalibrate(dir, 0, p[0], done);
+}
+
 static void audioTick(void) {
     if (!gAudOn && !gAudVolOn) return;
     if (!il2cppReady() || !unityInit()) return;
@@ -127,6 +197,7 @@ static BOOL gFpsOn = NO, gHudList = YES;
     UIView *_joy;
     NSArray *_fcBtns;
     UIPanGestureRecognizer *_camPan;
+    UILongPressGestureRecognizer *_railGR;
     BOOL _hudOn;
     CADisplayLink *_link;
     int _tapCount, _fpsFrames, _frame;
@@ -580,6 +651,24 @@ static BOOL gFpsOn = NO, gHudList = YES;
     [self sw:@"Auto jump (bunny hop)" block:^(BOOL on) { gAutoJump = on; }];
     [self section:@"NO PULLBACK"];
     [self modSwitch:@"No pullback (never snap to the nearest lane)" flag:F_NOPULL];
+
+    [self section:@"RAIL SNAP"];
+    [self sw:@"Rail snap (3-finger press)" block:^(BOOL on) {
+        gRailOn = on;
+        self->_railGR.enabled = on;
+        if (on) {
+            if (!fl[F_NOPULL]) { fl[F_NOPULL] = true; gRailPullForced = YES; }
+            int r = hooksEnsure(F_NOPULL);
+            [self st:@"rail" set:r < 0 ? @"No hook engine: character may be pulled back to a lane"
+                                       : @"On: press 3 fingers on the screen during a run"];
+        } else {
+            if (gRailPullForced) { fl[F_NOPULL] = false; gRailPullForced = NO; }
+            [self st:@"rail" set:@"Off: 3-finger press does nothing"];
+        }
+    }];
+    [self sw:@"Snap to the right rail (default left)" block:^(BOOL on) { gRailRight = on; }];
+    [self fld:@"Lane width (0 = auto)" key:@"railw" text:@"0" kb:KBN];
+    [self note:@"Rail snap: off" key:@"rail"];
 
     [self section:@"MODEL"];
     [self fld:@"Spin X deg/s" key:@"rx" text:@"0" kb:KBN];
@@ -1110,6 +1199,11 @@ static BOOL gFpsOn = NO, gHudList = YES;
     if (now - _t2 >= 0.5) { _t2 = now; [self tick2]; }
 }
 
+- (void)railPress:(UILongPressGestureRecognizer *)g {
+    if (!gRailOn || g.state != UIGestureRecognizerStateBegan) return;
+    railSnap([self ff:@"railw" def:0], ^(NSString *msg) { [self st:@"rail" set:msg]; });
+}
+
 - (void)screenTap:(UITapGestureRecognizer *)g {
     if (gHbMode != 2) return;
     CFTimeInterval now = CACurrentMediaTime();
@@ -1326,6 +1420,17 @@ static BOOL gFpsOn = NO, gHudList = YES;
     tap.delaysTouchesEnded = NO;
     tap.delegate = self;
     [w addGestureRecognizer:tap];
+
+    _railGR = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(railPress:)];
+    _railGR.numberOfTouchesRequired = 3;
+    _railGR.minimumPressDuration = 0.05;
+    _railGR.allowableMovement = 60;
+    _railGR.cancelsTouchesInView = NO;
+    _railGR.delaysTouchesBegan = NO;
+    _railGR.delaysTouchesEnded = NO;
+    _railGR.delegate = self;
+    _railGR.enabled = NO;
+    [w addGestureRecognizer:_railGR];
 
     _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(frame:)];
     [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
