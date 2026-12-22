@@ -178,7 +178,7 @@ HV(AbortLane, fl[F_NOPULL] || fl[F_NOPULL2])
 HV(HandleRollingEnded, fl[F_DIRT])
 HB(IsAutoRevive, fl[F_GOD3], true)
 HB(CheckFrontal, fl[F_GOD1], false)
-HB(CheckSide, fl[F_GOD1], false)
+HB(CheckSide, fl[F_GOD1] || fl[F_NOPULL2], false)
 typedef struct { float t; uint8_t type; int8_t arg; } MEv;
 #define MAC_MAX 6000
 static MEv gMac[MAC_MAX];

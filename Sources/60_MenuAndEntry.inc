@@ -30,6 +30,7 @@ static float gRailLaneW = 0;
 static float gRailNudge = 0.04f;      // extra shift to the left, as a fraction of a lane
 static float gRailYaw = 25.f;         // degrees the character faces to the right while on the rail
 static BOOL gRailSnapped = NO;
+static BOOL gNP2Bound = NO;           // 'No boundary impact' was switched on by the separate no-pullback switch
 static BOOL gRailBounceEn = NO, gRailBounceRun = NO;   // menu switch / currently bouncing
 static float gRailPace = 0.17f;                        // seconds per full up-and-down cycle
 static int gBounceStep = 0, gBounceCalls = 0, gBounceFails = 0, gBouncePresses = 0;
@@ -874,7 +875,21 @@ static UIView *marqueeView(CGRect f) {
     [self modSwitch:@"No pullback (never snap to the nearest lane)" flag:F_NOPULL];
 
     [self section:@"NO PULLBACK (TRAIN SIDES)"];
-    [self modSwitch:@"No pullback: stay next to trains (separate from rail snap)" flag:F_NOPULL2];
+    [self sw:@"No pullback: stay next to trains (separate from rail snap)" block:^(BOOL on) {
+        fl[F_NOPULL2] = on;
+        if (on) {
+            // 1) stop the lane pullback hooks, 2) stop the side-impact push, 3) allow lane changes toward boundaries,
+            // 4) turn off boundary impact (re-applied every half second while a run is active)
+            int r = hooksEnsure(F_NOPULL2);
+            if (!gNoBound) { gNoBound = YES; gNP2Bound = YES; }
+            NSString *c = setBoundaryLane(YES);
+            [self st:@"mods" set:r < 0 ? @"No hook engine found (needs Substrate / ElleKit)"
+                : [NSString stringWithFormat:@"No pullback on: hooks %d, %@", hooksDone(), c]];
+        } else {
+            if (gNP2Bound) { gNoBound = NO; gNP2Bound = NO; motorBool(mSetBound, false); }
+            [self st:@"mods" set:setBoundaryLane(NO)];
+        }
+    }];
 
     [self section:@"RAIL SNAP"];
     [self sw:@"Rail snap (3-finger press)" block:^(BOOL on) {
@@ -1396,6 +1411,7 @@ static UIView *marqueeView(CGRect f) {
         }
     }
     if (gRailBounceRun) [self bounceStatus];
+    if (fl[F_NOPULL2]) setBoundaryLane(YES);
     if (gMacRec || gMacPlay) [self st:@"mac" set:gMacPlay ? [NSString stringWithFormat:@"Playing %d / %d", gMacIdx, gMacN] : [NSString stringWithFormat:@"Recording: %d events", gMacN]];
     if (gCamRot || gCamPosOn || gFirstPerson || gFreecam || gCamBHop || gCamSpin[0] || gCamSpin[1] || gCamSpin[2])
         [self st:@"cam" set:[NSString stringWithFormat:@"Camera hook: %s | calls %d", hookInstalled(F_CAM) ? "installed" : "NOT installed", gCamHookCalls]];

@@ -178,7 +178,7 @@ static HK gHK[] = {
     E(IsAutoRevive, B(F_GOD3), "SYBO.Subway", "CharacterStumble", "IsAutoReviveEnabled", 0),
     E(overEdge, B(F_GOD5), "SYBO.RunnerCore.Character", "CharacterCollision", "CanGetOverEdge", 3),
     E(CheckFrontal, B(F_GOD1), "SYBO.RunnerCore.Character", "CharacterMotor", "CheckFrontalImpact", 1),
-    E(CheckSide, B(F_GOD1), "SYBO.RunnerCore.Character", "CharacterMotor", "CheckSideImpact", 1),
+    E(CheckSide, B(F_GOD1) | B(F_NOPULL2), "SYBO.RunnerCore.Character", "CharacterMotor", "CheckSideImpact", 1),
     E(ApplyGravity, B(F_NOGRAV), "SYBO.RunnerCore.Character", "CharacterMotor", "ApplyGravity", 0),
     E(CancelLaneChanging, B(F_CLIPTRAIN) | B(F_NOPULL) | B(F_NOPULL2), "SYBO.RunnerCore.Character", "CharacterMotor", "CancelLaneChanging", 0),
     E(Jump, B(F_NOJUMP) | B(F_MACREC), "SYBO.RunnerCore.Character", "CharacterMotor", "Jump", 0),
