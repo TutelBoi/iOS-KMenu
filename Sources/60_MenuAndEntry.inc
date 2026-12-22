@@ -27,6 +27,12 @@ static NSArray<NSString *> *tapActions(void) {
 // ---- Rail snap: 3-finger press moves the character onto the rail between two lanes ----
 static BOOL gRailOn = NO, gRailRight = NO, gRailPullForced = NO, gRailBusy = NO;
 static float gRailLaneW = 0;
+static float gRailNudge = 0.04f;      // extra shift to the left, as a fraction of a lane
+static float gRailYaw = 25.f;         // degrees the character faces to the right while on the rail
+static BOOL gRailSnapped = NO;
+static float gRailSnapX = 0;
+static BOOL gRailForced[3];           // NOPULL, GOD1, CLIPTRAIN were switched on by rail snap
+static const int kRailFlags[3] = { F_NOPULL, F_GOD1, F_CLIPTRAIN };
 
 static float railConfigWidth(void) {
     void *cfg = motorConfig();
@@ -64,7 +70,10 @@ static void railCalibrate(int dir, int attempt, float x0, void (^done)(NSString 
         if (d > 0.05f) {
             gRailLaneW = d;
             // we are one full lane away from where we started; step back half a lane
-            NSString *r = teleportTo(0, -(float)dir * d * 0.5f, YES);
+            float rel = -(float)dir * d * 0.5f - gRailNudge * d;
+            NSString *r = teleportTo(0, rel, YES);
+            gRailSnapX = p[0] + rel;
+            gRailSnapped = YES;
             gRailBusy = NO;
             done([@"Rail snap: " stringByAppendingString:r]);
         } else if (attempt == 0) {
@@ -76,6 +85,32 @@ static void railCalibrate(int dir, int attempt, float x0, void (^done)(NSString 
     });
 }
 
+static void railTick(void) {
+    if (!gRailOn || !gRailSnapped) return;
+    if (!il2cppReady() || !unityInit()) return;
+    void *mo = cachedMotor();
+    float p[3];
+    float w = gRailLaneW > 0 ? gRailLaneW : 1.f;
+    if (!mo || !motorPos(mo, p) || fabsf(p[0] - gRailSnapX) > 0.3f * w) {
+        gRailSnapped = NO;          // changed lane, pulled back, or the run ended
+        if (!gSpin) spinRestore();
+        return;
+    }
+    if (gSpin || gRailYaw == 0) return;
+    void *tr = modelTr();
+    if (!tr || !gHaveRot) return;
+    float h = gRailYaw * (float)M_PI / 360.f;
+    float sy = sinf(h), cy = cosf(h);
+    float q[4] = {
+        cy * gOrigRot[0] + sy * gOrigRot[2],
+        cy * gOrigRot[1] + sy * gOrigRot[3],
+        cy * gOrigRot[2] - sy * gOrigRot[0],
+        cy * gOrigRot[3] - sy * gOrigRot[1]
+    };
+    void *a[1] = { q };
+    if (!callOK(mSetLocRot, tr, a)) modelFree();
+}
+
 static void railSnap(float manualW, void (^done)(NSString *)) {
     if (gRailBusy) return;
     if (!il2cppReady() || !unityInit()) { done(@"Rail snap: game not ready"); return; }
@@ -85,7 +120,13 @@ static void railSnap(float manualW, void (^done)(NSString *)) {
     float w = manualW > 0 ? manualW : (gRailLaneW > 0 ? gRailLaneW : railConfigWidth());
     if (w > 0) {
         if (manualW <= 0) gRailLaneW = w;
-        done([@"Rail snap: " stringByAppendingString:teleportTo(0, (float)dir * w * 0.5f, YES)]);
+        float p0[3];
+        if (!motorPos(mo, p0)) { done(@"Rail snap: position unavailable"); return; }
+        float rel = (float)dir * w * 0.5f - gRailNudge * w;
+        NSString *r = teleportTo(0, rel, YES);
+        gRailSnapX = p0[0] + rel;
+        gRailSnapped = YES;
+        done([@"Rail snap: " stringByAppendingString:r]);
         return;
     }
     float p[3];
@@ -403,6 +444,8 @@ static BOOL gFpsOn = NO, gHudList = YES;
     gAudPitch = clampf([self ff:@"apitch" def:0.05f], 0.01f, 3);
     gAudVol = clampf([self ff:@"avol" def:1], 0, 1);
     gHbTaps = (int)clampf([self ff:@"taps" def:6], 2, 20);
+    gRailNudge = clampf([self ff:@"railn" def:4], -50, 50) / 100.f;
+    gRailYaw = clampf([self ff:@"railyaw" def:25], -90, 90);
 }
 
 - (void)updateHb {
@@ -657,17 +700,27 @@ static BOOL gFpsOn = NO, gHudList = YES;
         gRailOn = on;
         self->_railGR.enabled = on;
         if (on) {
-            if (!fl[F_NOPULL]) { fl[F_NOPULL] = true; gRailPullForced = YES; }
-            int r = hooksEnsure(F_NOPULL);
-            [self st:@"rail" set:r < 0 ? @"No hook engine: character may be pulled back to a lane"
-                                       : @"On: press 3 fingers on the screen during a run"];
+            // no pullback to the lane, no crash on contact, clip into trains so the character goes over them
+            int worst = 0;
+            for (int i = 0; i < 3; i++) {
+                if (!fl[kRailFlags[i]]) { fl[kRailFlags[i]] = true; gRailForced[i] = YES; }
+                int r = hooksEnsure(kRailFlags[i]);
+                if (r < 0) worst = -1;
+            }
+            [self st:@"rail" set:worst < 0 ? @"No hook engine: rail snap works but may not hold"
+                                           : @"On: press 3 fingers on the screen during a run"];
         } else {
-            if (gRailPullForced) { fl[F_NOPULL] = false; gRailPullForced = NO; }
+            for (int i = 0; i < 3; i++) {
+                if (gRailForced[i]) { fl[kRailFlags[i]] = false; gRailForced[i] = NO; }
+            }
+            if (gRailSnapped) { gRailSnapped = NO; if (!gSpin) spinRestore(); }
             [self st:@"rail" set:@"Off: 3-finger press does nothing"];
         }
     }];
     [self sw:@"Snap to the right rail (default left)" block:^(BOOL on) { gRailRight = on; }];
     [self fld:@"Lane width (0 = auto)" key:@"railw" text:@"0" kb:KBN];
+    [self fld:@"Nudge left (% of a lane)" key:@"railn" text:@"4" kb:KBN];
+    [self fld:@"Face right (degrees)" key:@"railyaw" text:@"25" kb:KBN];
     [self note:@"Rail snap: off" key:@"rail"];
 
     [self section:@"MODEL"];
@@ -1175,6 +1228,7 @@ static BOOL gFpsOn = NO, gHudList = YES;
     if (!il2cppReady()) return;
     float dt = (float)(l.targetTimestamp - l.timestamp);
     modelFrame(dt);
+    railTick();
     macroFrame();
     turboFrame(dt);
     if (gAudOn || gAudVolOn) {
@@ -1201,6 +1255,7 @@ static BOOL gFpsOn = NO, gHudList = YES;
 
 - (void)railPress:(UILongPressGestureRecognizer *)g {
     if (!gRailOn || g.state != UIGestureRecognizerStateBegan) return;
+    [self syncLive];
     railSnap([self ff:@"railw" def:0], ^(NSString *msg) { [self st:@"rail" set:msg]; });
 }
 
