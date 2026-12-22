@@ -9,7 +9,7 @@ static void macAdd(uint8_t type, int8_t arg) {
     gMacN++;
 }
 
-HV(NearestLane, fl[F_NOPULL])
+HV(NearestLane, fl[F_NOPULL] || fl[F_NOPULL2])
 
 static bool (*o_Jump)(void *, void *, void *, void *);
 static bool h_Jump(void *a, void *b, void *c, void *d) {
@@ -180,7 +180,7 @@ static HK gHK[] = {
     E(CheckFrontal, B(F_GOD1), "SYBO.RunnerCore.Character", "CharacterMotor", "CheckFrontalImpact", 1),
     E(CheckSide, B(F_GOD1), "SYBO.RunnerCore.Character", "CharacterMotor", "CheckSideImpact", 1),
     E(ApplyGravity, B(F_NOGRAV), "SYBO.RunnerCore.Character", "CharacterMotor", "ApplyGravity", 0),
-    E(CancelLaneChanging, B(F_CLIPTRAIN) | B(F_NOPULL), "SYBO.RunnerCore.Character", "CharacterMotor", "CancelLaneChanging", 0),
+    E(CancelLaneChanging, B(F_CLIPTRAIN) | B(F_NOPULL) | B(F_NOPULL2), "SYBO.RunnerCore.Character", "CharacterMotor", "CancelLaneChanging", 0),
     E(Jump, B(F_NOJUMP) | B(F_MACREC), "SYBO.RunnerCore.Character", "CharacterMotor", "Jump", 0),
     E(Dive, B(F_NODIVE) | B(F_MACREC), "SYBO.RunnerCore.Character", "CharacterMotor", "Dive", 0),
     E(ChangeLane, B(F_NOLANE) | B(F_MACREC), "SYBO.RunnerCore.Character", "CharacterMotor", "ChangeLane", 1),
@@ -218,8 +218,8 @@ static HK gHK[] = {
     E(AnimLane, B(F_ANIM), "SYBO.Subway", "CharacterGraphicsController", "OnLaneChanged", 1),
     E(LaneRotation, B(F_NOROT), "SYBO.Subway", "CharacterRotationController", "OnLaneChangeStarted", 1),
     E(Hover, B(F_MACREC), "SYBO.Subway", "PowerupEventController", "TryToActivateHoverboard", 0),
-    E(AbortLane, B(F_NOPULL), "SYBO.RunnerCore.Character", "CharacterMotor", "AbortLaneChange", 0),
-    E(NearestLane, B(F_NOPULL), "SYBO.RunnerCore.Character", "CharacterMotor", "MoveToNearestLane", 0),
+    E(AbortLane, B(F_NOPULL) | B(F_NOPULL2), "SYBO.RunnerCore.Character", "CharacterMotor", "AbortLaneChange", 0),
+    E(NearestLane, B(F_NOPULL) | B(F_NOPULL2), "SYBO.RunnerCore.Character", "CharacterMotor", "MoveToNearestLane", 0),
     E(getSeed, B(F_SEED), "SYBO.Subway", "RouteConfig", "get_Seed", 0),
     E(CamGameplay, B(F_CAM), "SYBO.Subway", "CameraController", "UpdateGameplay", 0),
     E(aSetPitch, B(F_AUDIO), "UnityEngine", "AudioSource", "set_pitch", 1),

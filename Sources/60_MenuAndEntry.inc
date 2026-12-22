@@ -873,6 +873,9 @@ static UIView *marqueeView(CGRect f) {
     [self section:@"NO PULLBACK"];
     [self modSwitch:@"No pullback (never snap to the nearest lane)" flag:F_NOPULL];
 
+    [self section:@"NO PULLBACK (TRAIN SIDES)"];
+    [self modSwitch:@"No pullback: stay next to trains (separate from rail snap)" flag:F_NOPULL2];
+
     [self section:@"RAIL SNAP"];
     [self sw:@"Rail snap (3-finger press)" block:^(BOOL on) {
         gRailOn = on;
@@ -1303,7 +1306,7 @@ static UIView *marqueeView(CGRect f) {
         "No stumble", "No gravity", "Clip trains", "Dirt glitch", "God V1", "God V2", "God V3", "God V5",
         "No jump", "No dive", "One lane", "No pickups", "No particles", "Invisible props", "No speed stripes",
         "No cam shake", "Muted", "No anims", "No lane rotation", "Police 0 delay", NULL, NULL, NULL,
-        "No pullback", NULL, NULL, NULL, NULL
+        "No pullback", NULL, NULL, NULL, NULL, NULL, NULL, NULL, "No pullback (train sides)"
     };
     NSMutableArray *a = [NSMutableArray array];
     if (gLock) [a addObject:[NSString stringWithFormat:@"Seed lock %d", gSeed]];

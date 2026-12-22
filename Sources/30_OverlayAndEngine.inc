@@ -133,7 +133,7 @@ static UILabel *label(NSString *text, CGRect f, CGFloat size, UIFontWeight w, UI
 enum {
     F_NOSTUMBLE, F_NOGRAV, F_CLIPTRAIN, F_DIRT, F_GOD1, F_GOD2, F_GOD3, F_GOD5,
     F_NOJUMP, F_NODIVE, F_NOLANE, F_NODET, F_FX, F_PROPS, F_STRIPES, F_SHAKE,
-    F_SND, F_ANIM, F_NOROT, F_ZEROREACT, F_FOV, F_TS, F_FPS, F_NOPULL, F_MACREC, F_FREETP, F_SEED, F_CAM, F_AUDIO, F_CAMFOLLOW, F_CAMSTOP, F_COUNT
+    F_SND, F_ANIM, F_NOROT, F_ZEROREACT, F_FOV, F_TS, F_FPS, F_NOPULL, F_MACREC, F_FREETP, F_SEED, F_CAM, F_AUDIO, F_CAMFOLLOW, F_CAMSTOP, F_NOPULL2, F_COUNT
 };
 static bool fl[F_COUNT];
 #define B(f) (1ULL << (f))
@@ -173,8 +173,8 @@ static BOOL hookEngine(void) {
 HV(Stumble, fl[F_NOSTUMBLE] || fl[F_GOD5])
 HV(Kill, fl[F_GOD2])
 HV(ApplyGravity, fl[F_NOGRAV])
-HV(CancelLaneChanging, fl[F_CLIPTRAIN] || fl[F_NOPULL])
-HV(AbortLane, fl[F_NOPULL])
+HV(CancelLaneChanging, fl[F_CLIPTRAIN] || fl[F_NOPULL] || fl[F_NOPULL2])
+HV(AbortLane, fl[F_NOPULL] || fl[F_NOPULL2])
 HV(HandleRollingEnded, fl[F_DIRT])
 HB(IsAutoRevive, fl[F_GOD3], true)
 HB(CheckFrontal, fl[F_GOD1], false)
