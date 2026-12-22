@@ -335,6 +335,58 @@ static UIView *marqueeView(CGRect f) {
     return clip;
 }
 
+// ---- Finger counter: reports how many fingers are held shortly after a press starts ----
+#import <UIKit/UIGestureRecognizerSubclass.h>
+
+@interface FZTouchWatch : UIGestureRecognizer
+@property (nonatomic, copy) void (^onPress)(int fingers);
+@end
+
+@implementation FZTouchWatch {
+    NSMutableSet<UITouch *> *_t;
+    BOOL _fired;
+    int _gen;
+}
+- (instancetype)initWithTarget:(id)target action:(SEL)action {
+    self = [super initWithTarget:target action:action];
+    if (self) {
+        _t = [NSMutableSet set];
+        self.cancelsTouchesInView = NO;
+        self.delaysTouchesBegan = NO;
+        self.delaysTouchesEnded = NO;
+    }
+    return self;
+}
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    BOOL first = _t.count == 0;
+    [_t unionSet:touches];
+    if (!first || _fired) return;
+    int g = ++_gen;
+    __weak FZTouchWatch *ws = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        FZTouchWatch *me = ws;
+        if (!me || g != me->_gen || me->_fired || me->_t.count == 0) return;
+        me->_fired = YES;                       // one report per press
+        if (me.onPress) me.onPress((int)me->_t.count);
+    });
+}
+- (void)finish:(NSSet<UITouch *> *)touches {
+    [_t minusSet:touches];
+    if (_t.count == 0) {
+        _fired = NO;
+        _gen++;
+        self.state = UIGestureRecognizerStateFailed;
+    }
+}
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { [self finish:touches]; }
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { [self finish:touches]; }
+- (void)reset {
+    [_t removeAllObjects];
+    _fired = NO;
+    _gen++;
+}
+@end
+
 @interface FZTrainingMenu : NSObject <UITextFieldDelegate, UIGestureRecognizerDelegate>
 + (instancetype)shared;
 - (void)install;
@@ -359,7 +411,7 @@ static UIView *marqueeView(CGRect f) {
     NSArray *_fcBtns;
     UIPanGestureRecognizer *_camPan;
     UILongPressGestureRecognizer *_railGR;
-    UILongPressGestureRecognizer *_railBounceGR;
+    FZTouchWatch *_railBounceGR;
     BOOL _hudOn;
     CADisplayLink *_link;
     int _tapCount, _fpsFrames, _frame;
@@ -846,7 +898,7 @@ static UIView *marqueeView(CGRect f) {
         }
     }];
     [self sw:@"Snap to the right rail (default left)" block:^(BOOL on) { gRailRight = on; }];
-    [self sw:@"Auto up and down (2-finger toggle)" block:^(BOOL on) {
+    [self sw:@"Auto up and down (2-finger toggle) (fixed)" block:^(BOOL on) {
         gRailBounceEn = on;
         if (!on) gRailBounceRun = NO;
         [self st:@"rail" set:on ? @"Up/down ready: press 2 fingers to start / stop"
@@ -855,11 +907,6 @@ static UIView *marqueeView(CGRect f) {
     [self fld:@"Up/down pace (seconds per cycle)" key:@"railpace" text:@"0.17" kb:KBN];
     [self fld:@"Hop height (0 = auto)" key:@"railhop" text:@"0" kb:KBN];
     [self sw:@"Hop by moving position (off = game jump + dive)" block:^(BOOL on) { gRailHopMode = on; }].on = YES;
-    [self btn:@"Start / stop up and down" color:0x3B7DDD slot:0 of:1 block:^{
-        if (!gRailOn || !gRailBounceEn) { [self st:@"rail" set:@"Turn on Rail snap and Auto up and down first"]; return; }
-        [self bounceToggle];
-    }];
-    [self endRow];
     [self fld:@"Lane width (0 = auto)" key:@"railw" text:@"0" kb:KBN];
     [self fld:@"Custom X position (empty = auto)" key:@"railx" text:@"" kb:KBN];
     [self fld:@"Nudge left (% of a lane)" key:@"railn" text:@"4" kb:KBN];
@@ -1418,15 +1465,15 @@ static UIView *marqueeView(CGRect f) {
         gBounceCalls, gBounceFails, gHopUsedH > 0 ? gHopUsedH : railHopHeight()]];
 }
 
-- (void)railBouncePress:(UILongPressGestureRecognizer *)g {
-    if (g.state != UIGestureRecognizerStateBegan) return;
+- (void)railWatchDummy:(UIGestureRecognizer *)g {}
+
+- (void)railFingers:(int)n {
+    if (n != 2) return;                                    // 3 fingers = the lock, handled by its own gesture
     gBouncePresses++;
     if (!gRailOn || !gRailBounceEn) {
         [self st:@"rail" set:@"2 fingers seen, but Rail snap and Auto up and down must both be on"];
         return;
     }
-    if (g.numberOfTouches != 2) return;                           // a 3-finger press is the lock, not this
-    if (CACurrentMediaTime() - gRailLastSnapT < 0.7) return;      // just locked on with 3 fingers
     [self bounceToggle];
 }
 
@@ -1659,13 +1706,9 @@ static UIView *marqueeView(CGRect f) {
     _railGR.enabled = NO;
     [w addGestureRecognizer:_railGR];
 
-    _railBounceGR = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(railBouncePress:)];
-    _railBounceGR.numberOfTouchesRequired = 2;
-    _railBounceGR.minimumPressDuration = 0.2;
-    _railBounceGR.allowableMovement = 60;
-    _railBounceGR.cancelsTouchesInView = NO;
-    _railBounceGR.delaysTouchesBegan = NO;
-    _railBounceGR.delaysTouchesEnded = NO;
+    _railBounceGR = [[FZTouchWatch alloc] initWithTarget:self action:@selector(railWatchDummy:)];
+    __weak FZTrainingMenu *wm = self;
+    _railBounceGR.onPress = ^(int n) { [wm railFingers:n]; };
     _railBounceGR.delegate = self;
     _railBounceGR.enabled = NO;
     [w addGestureRecognizer:_railBounceGR];
